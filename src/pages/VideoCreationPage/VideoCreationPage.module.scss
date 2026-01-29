@@ -8,8 +8,8 @@
   position: relative;
   overflow: hidden;
   height: 100dvh;
-  display: grid;
-  grid-template-rows: auto 1fr;
+  // display: grid;
+  // grid-template-rows: auto 1fr;
 
   .container {
     width: 100%;
@@ -17,10 +17,11 @@
     flex: 1;
     flex-direction: column;
     padding-top: 66px;
-    padding-bottom: 183px;
+    padding-bottom: 320px;
     overflow: hidden;
     position: relative;
     z-index: 0;
+    inset: 0;
 
     .header {
       display: flex;
@@ -57,7 +58,6 @@
         gap: 32px;
         position: relative;
         height: 100%;
-        padding-top: 13px;
 
         .left_board_container {
           height: 100%;
