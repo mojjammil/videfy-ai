@@ -4,6 +4,8 @@ import styles from './Timeline.module.scss';
 import { StoreContext } from '../../mobx';
 import { uploadImage } from '../../utils/uploadImage';
 import { getUid } from 'utils';
+import { uploadAudioToAWS, uploadVideoToAWS } from '../../utils/awsUpload';
+import { handleCatchError } from '../../utils/errorHandler';
 
 const InterRowDropZone = ({
   rowIndex,
@@ -11,6 +13,121 @@ const InterRowDropZone = ({
 }) => {
   const store = useContext(StoreContext);
   const dragDropManager = useDragDropManager();
+
+  const handleFileDropWithPosition = async (file, startTime, targetRow) => {
+    // Audio
+    if (file.type.startsWith('audio/')) {
+      try {
+        const durationMs = await new Promise((resolve, reject) => {
+          const audio = document.createElement('audio');
+          audio.preload = 'metadata';
+          audio.onloadedmetadata = () => resolve(audio.duration * 1000);
+          audio.onerror = () => reject(new Error('Failed to read audio metadata'));
+          audio.src = URL.createObjectURL(file);
+        });
+
+        const { url } = await uploadAudioToAWS(file, () => {});
+
+        await store.addExistingAudio({
+          id: getUid(),
+          base64Audio: url,
+          durationMs,
+          row: targetRow,
+          startTime,
+          name: file.name,
+          audioType: 'music',
+          properties: {
+            audioType: 'music',
+          },
+        });
+      } catch (error) {
+        handleCatchError(error, 'Failed to upload audio');
+      }
+      return;
+    }
+
+    // Image
+    if (file.type.startsWith('image/')) {
+      try {
+        const formData = new FormData();
+        formData.append('image', file);
+        const response = await uploadImage(formData);
+        if (response) {
+          await store.addImageLocal({
+            url: response.data.url,
+            minUrl: response.data.minUrl,
+            row: targetRow,
+            startTime,
+          });
+        }
+      } catch (error) {
+        handleCatchError(error, 'Failed to upload image');
+      }
+      return;
+    }
+
+    // Video (+ optional aligned audio clip)
+    if (file.type.startsWith('video/')) {
+      try {
+        // Quick local preview
+        await store.handleVideoUpload(file);
+
+        const { durationMs, hasAudio } = await new Promise((resolve, reject) => {
+          const video = document.createElement('video');
+          video.preload = 'metadata';
+          video.onloadedmetadata = () => {
+            const hasAudioTrack = !!(
+              video.mozHasAudio ||
+              video.webkitAudioDecodedByteCount > 0 ||
+              (video.audioTracks && video.audioTracks.length > 0)
+            );
+            resolve({ durationMs: video.duration * 1000, hasAudio: hasAudioTrack });
+          };
+          video.onerror = () => reject(new Error('Failed to read video metadata'));
+          video.src = URL.createObjectURL(file);
+        });
+
+        // Upload video
+        const { url, key } = await uploadVideoToAWS(file, () => {});
+
+        await store.handleVideoUploadFromUrl({
+          url,
+          title: file.name,
+          key,
+          duration: durationMs,
+          row: targetRow,
+          startTime,
+          isNeedLoader: false,
+        });
+
+        if (hasAudio) {
+          const audioRow = targetRow + 1;
+          store.shiftRowsDown(audioRow);
+          await store.addExistingAudio({
+            id: getUid(),
+            base64Audio: url,
+            durationMs,
+            row: audioRow,
+            startTime,
+            name: `${file.name} (audio)`,
+            audioType: 'video',
+            properties: {
+              audioType: 'video',
+            },
+          });
+        }
+      } catch (error) {
+        handleCatchError(error, 'Failed to upload video');
+      }
+      return;
+    }
+
+    handleCatchError(
+      new Error('Unsupported file type'),
+      'Unsupported file type. Please upload an image, video, or audio file.',
+      true
+    );
+  };
 
   // Track if there's an active drag operation
   const [isDragActive, setIsDragActive] = useState(false);
@@ -648,67 +765,12 @@ const InterRowDropZone = ({
                     // Create new row for the file
                     store.shiftRowsDown(finalTargetRow);
 
-                    // Handle different file types - implement actual file upload logic
+                    // Handle different file types (audio/image/video)
                     await handleFileDropWithPosition(
                       file,
                       startTime,
                       finalTargetRow
                     );
-
-                    async function handleFileDropWithPosition(
-                      file,
-                      startTime,
-                      targetRow
-                    ) {
-                      if (file.type.startsWith('audio/')) {
-                      } else if (file.type.startsWith('image/')) {
-                        try {
-                          const formData = new FormData();
-                          formData.append('image', file);
-                          const response = await uploadImage(formData);
-
-                          if (response) {
-                            await store.addImageLocal({
-                              url: response.data.url,
-                              minUrl: response.data.minUrl,
-                              row: targetRow,
-                              startTime: startTime,
-                            });
-                          }
-                        } catch (error) {
-                          console.error('Error uploading image:', error);
-                        }
-                      } else if (file.type.startsWith('video/')) {
-                        try {
-                          // Handle video locally for immediate preview
-                          await store.handleVideoUpload(file);
-
-                          // Get video duration
-                          const duration = await new Promise(resolve => {
-                            const video = document.createElement('video');
-                            video.preload = 'metadata';
-                            video.onloadedmetadata = () => {
-                              resolve(video.duration * 1000); // Convert to milliseconds
-                            };
-                            video.src = URL.createObjectURL(file);
-                          });
-
-                          // For now, just add to timeline with local URL
-                          // Full AWS upload would happen in background
-                          await store.handleVideoUploadFromUrl({
-                            url: URL.createObjectURL(file),
-                            title: file.name,
-                            key: null,
-                            duration: duration,
-                            row: targetRow,
-                            startTime: startTime,
-                            isNeedLoader: false,
-                          });
-                        } catch (error) {
-                          console.error('Error uploading video:', error);
-                        }
-                      }
-                    }
                   }
                 );
                 return;
@@ -720,52 +782,7 @@ const InterRowDropZone = ({
           store.shiftRowsDown(targetRow);
 
           // Handle file upload without ghost position
-          if (file.type.startsWith('audio/')) {
-          } else if (file.type.startsWith('image/')) {
-            try {
-              const formData = new FormData();
-              formData.append('image', file);
-              const response = await uploadImage(formData);
-              if (response) {
-                await store.addImageLocal({
-                  url: response.data.url,
-                  minUrl: response.data.minUrl,
-                  row: targetRow,
-                  startTime: 0,
-                });
-              }
-            } catch (error) {
-              console.error('Error uploading image:', error);
-            }
-          } else if (file.type.startsWith('video/')) {
-            try {
-              // Handle video locally for immediate preview
-              await store.handleVideoUpload(file);
-
-              // Get video duration
-              const duration = await new Promise(resolve => {
-                const video = document.createElement('video');
-                video.preload = 'metadata';
-                video.onloadedmetadata = () => {
-                  resolve(video.duration * 1000); // Convert to milliseconds
-                };
-                video.src = URL.createObjectURL(file);
-              });
-
-              // Add to timeline with local URL
-              await store.handleVideoUploadFromUrl({
-                url: URL.createObjectURL(file),
-                title: file.name,
-                key: null,
-                duration: duration,
-                row: targetRow,
-                startTime: 0,
-                isNeedLoader: false,
-              });
-            } catch (error) {
-              console.error('Error uploading video:', error);
-            }
-          }
+          await handleFileDropWithPosition(file, 0, targetRow);
         }
         return;
       }

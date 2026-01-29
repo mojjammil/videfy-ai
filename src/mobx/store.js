@@ -726,10 +726,14 @@ export class Store {
       isGalleryDragging: false, // indicates if dragging from gallery
       galleryGhostElement: null, // ghost element for gallery items
       galleryItemData: null, // data of the item being dragged from gallery
+      galleryElementType: null, // cached element type for gallery ghost
+      galleryDefaultDuration: null, // cached default duration (ms) for gallery ghost
       // File ghost state
       isFileDragging: false, // indicates if dragging files from PC
       fileGhostElement: null, // ghost element for file drops
       fileData: null, // data of the file being dragged
+      fileElementType: null, // cached element type for file ghost
+      fileDefaultDuration: null, // cached default duration (ms) for file ghost
       // Row reordering state
       isDraggingRow: false, // indicates if dragging rows for reordering
       draggedRowIndex: null, // index of the row being dragged
@@ -13803,6 +13807,203 @@ export class Store {
     this.ghostState.dragOverRowIndex = null;
 
     this.refreshElements?.();
+  });
+  
+  startFileGhostDrag = action((file, elementType, defaultDuration) => {
+    const resolvedFile =
+      typeof file?.getAsFile === 'function' ? file.getAsFile() : file;
+
+    this.ghostState.isFileDragging = true;
+    this.ghostState.fileData = resolvedFile
+      ? {
+          name: resolvedFile.name,
+          type: resolvedFile.type,
+          size: resolvedFile.size,
+        }
+      : null;
+    this.ghostState.fileElementType = elementType || null;
+    this.ghostState.fileDefaultDuration =
+      typeof defaultDuration === 'number' ? defaultDuration : null;
+
+    // Initialize a basic ghost element; position will be updated by updateFileGhost
+    const widthPct =
+      this.maxTime && defaultDuration
+        ? (defaultDuration / this.maxTime) * 100
+        : 1;
+    this.ghostState.fileGhostElement = {
+      left: 0,
+      width: Math.max(0.5, Math.min(100, widthPct)),
+      row: 0,
+      elementType: elementType || 'imageUrl',
+      isIncompatible: false,
+    };
+  });
+
+  updateFileGhost = action((newPosition, rowIndex, isIncompatible) => {
+    if (!this.ghostState.isFileDragging) return;
+
+    const durationMs =
+      typeof this.ghostState.fileDefaultDuration === 'number'
+        ? this.ghostState.fileDefaultDuration
+        : 1000;
+
+    const leftPct = this.maxTime ? (newPosition / this.maxTime) * 100 : 0;
+    const widthPct = this.maxTime ? (durationMs / this.maxTime) * 100 : 1;
+
+    const clampedWidth = Math.max(0.5, Math.min(100, widthPct));
+    const clampedLeft = Math.max(0, Math.min(100, leftPct));
+    const adjustedLeft = Math.min(clampedLeft, 100 - clampedWidth);
+
+    this.ghostState.fileGhostElement = {
+      left: adjustedLeft,
+      width: clampedWidth,
+      row: rowIndex,
+      elementType: this.ghostState.fileElementType || 'imageUrl',
+      isIncompatible: !!isIncompatible,
+    };
+  });
+  
+  finishFileGhostDrag = action(async (position, rowIndex, callback) => {
+    try {
+      // If dropping on an incompatible row, just reset and show an error
+      if (this.ghostState.fileGhostElement?.isIncompatible) {
+        handleCatchError(
+          new Error('Incompatible track'),
+          'This file type can’t be dropped on this track',
+          true
+        );
+        return;
+      }
+
+      const startTime = Math.max(
+        0,
+        Math.min(
+          typeof position === 'number' ? position : 0,
+          this.maxTime || Number.MAX_SAFE_INTEGER
+        )
+      );
+
+      if (typeof callback === 'function') {
+        await callback(startTime, rowIndex);
+      }
+    } finally {
+      this.ghostState.isFileDragging = false;
+      this.ghostState.fileGhostElement = null;
+      this.ghostState.fileData = null;
+      this.ghostState.fileElementType = null;
+      this.ghostState.fileDefaultDuration = null;
+    }
+  });
+
+  startGalleryGhostDrag = action((itemData, elementType, defaultDuration) => {
+    this.ghostState.isGalleryDragging = true;
+    this.ghostState.galleryItemData = itemData || null;
+    this.ghostState.galleryElementType = elementType || null;
+    this.ghostState.galleryDefaultDuration =
+      typeof defaultDuration === 'number' ? defaultDuration : null;
+
+    const widthPct =
+      this.maxTime && defaultDuration
+        ? (defaultDuration / this.maxTime) * 100
+        : 1;
+    this.ghostState.galleryGhostElement = {
+      left: 0,
+      width: Math.max(0.5, Math.min(100, widthPct)),
+      row: 0,
+      elementType: elementType || 'imageUrl',
+      isIncompatible: false,
+    };
+  });
+
+  updateGalleryGhost = action((newPosition, rowIndex, isIncompatible) => {
+    if (!this.ghostState.isGalleryDragging) return;
+
+    const durationMs =
+      typeof this.ghostState.galleryDefaultDuration === 'number'
+        ? this.ghostState.galleryDefaultDuration
+        : 1000;
+
+    const leftPct = this.maxTime ? (newPosition / this.maxTime) * 100 : 0;
+    const widthPct = this.maxTime ? (durationMs / this.maxTime) * 100 : 1;
+
+    const clampedWidth = Math.max(0.5, Math.min(100, widthPct));
+    const clampedLeft = Math.max(0, Math.min(100, leftPct));
+    const adjustedLeft = Math.min(clampedLeft, 100 - clampedWidth);
+
+    this.ghostState.galleryGhostElement = {
+      left: adjustedLeft,
+      width: clampedWidth,
+      row: rowIndex,
+      elementType: this.ghostState.galleryElementType || 'imageUrl',
+      isIncompatible: !!isIncompatible,
+    };
+  });
+
+  finishGalleryGhostDrag = action(async (position, rowIndex, callback) => {
+    try {
+      if (this.ghostState.galleryGhostElement?.isIncompatible) {
+        handleCatchError(
+          new Error('Incompatible track'),
+          'This item can’t be dropped on this track',
+          true
+        );
+        return;
+      }
+
+      const startTime = Math.max(
+        0,
+        Math.min(
+          typeof position === 'number' ? position : 0,
+          this.maxTime || Number.MAX_SAFE_INTEGER
+        )
+      );
+
+      if (typeof callback === 'function') {
+        await callback(startTime, rowIndex);
+      }
+    } finally {
+      this.ghostState.isGalleryDragging = false;
+      this.ghostState.galleryGhostElement = null;
+      this.ghostState.galleryItemData = null;
+      this.ghostState.galleryElementType = null;
+      this.ghostState.galleryDefaultDuration = null;
+    }
+  });
+
+  // Resets all ghost-related UI state (used to prevent stuck drag states)
+  resetGhostState = action(() => {
+    this.ghostState.isDragging = false;
+    this.ghostState.ghostElement = null;
+    this.ghostState.ghostMarkerPosition = null;
+    this.ghostState.draggedElement = null;
+    this.ghostState.alignmentLines = [];
+    this.ghostState.isIncompatibleRow = false;
+
+    this.ghostState.isResizing = false;
+    this.ghostState.resizeType = null;
+    this.ghostState.resizeGhostElement = null;
+
+    this.ghostState.isMultiDragging = false;
+    this.ghostState.multiGhostElements = [];
+    this.ghostState.selectedElements = [];
+    this.ghostState.initialElementStarts = [];
+
+    this.ghostState.isGalleryDragging = false;
+    this.ghostState.galleryGhostElement = null;
+    this.ghostState.galleryItemData = null;
+    this.ghostState.galleryElementType = null;
+    this.ghostState.galleryDefaultDuration = null;
+
+    this.ghostState.isFileDragging = false;
+    this.ghostState.fileGhostElement = null;
+    this.ghostState.fileData = null;
+    this.ghostState.fileElementType = null;
+    this.ghostState.fileDefaultDuration = null;
+
+    this.ghostState.isDraggingRow = false;
+    this.ghostState.draggedRowIndex = null;
+    this.ghostState.dragOverRowIndex = null;
+    this.ghostState.rowInsertPosition = null;
   });
 }
 

@@ -20,7 +20,7 @@ import { saveTimelineState } from '../../redux/timeline/timelineSlice';
 import { uploadImage } from '../../utils/uploadImage';
 import { ButtonWithIcon } from 'components/reusableComponents/ButtonWithIcon';
 import { getUid } from 'utils';
-import { uploadVideoToAWS } from '../../utils/awsUpload';
+import { uploadAudioToAWS, uploadVideoToAWS } from '../../utils/awsUpload';
 import { saveVideoData } from '../../utils/saveVideoMetadata';
 import { user as selectUser } from '../../redux/auth/selectors';
 import { Resizable } from 'react-resizable';
@@ -1344,6 +1344,35 @@ const TimelineRow = observer(
 
     const handleFileDropWithPosition = async (file, startTime, targetRow) => {
       if (file.type.startsWith('audio/')) {
+        try {
+          // Get audio duration
+          const durationMs = await new Promise((resolve, reject) => {
+            const audio = document.createElement('audio');
+            audio.preload = 'metadata';
+            audio.onloadedmetadata = () => resolve(audio.duration * 1000);
+            audio.onerror = () =>
+              reject(new Error('Failed to read audio metadata'));
+            audio.src = URL.createObjectURL(file);
+          });
+
+          // Upload audio
+          const { url } = await uploadAudioToAWS(file, () => {});
+
+          await store.addExistingAudio({
+            id: getUid(),
+            base64Audio: url,
+            durationMs,
+            row: targetRow,
+            startTime,
+            name: file.name,
+            audioType: 'music',
+            properties: {
+              audioType: 'music',
+            },
+          });
+        } catch (error) {
+          handleCatchError(error, 'Failed to upload audio');
+        }
       } else if (file.type.startsWith('image/')) {
         try {
           const formData = new FormData();
@@ -1367,13 +1396,19 @@ const TimelineRow = observer(
           // Handle video locally for immediate preview
           await store.handleVideoUpload(file);
 
-          // Get video duration
-          const duration = await new Promise(resolve => {
+          // Get video duration + whether the file likely has audio
+          const { durationMs, hasAudio } = await new Promise((resolve, reject) => {
             const video = document.createElement('video');
             video.preload = 'metadata';
             video.onloadedmetadata = () => {
-              resolve(video.duration * 1000); // Convert to milliseconds
+              const hasAudioTrack = !!(
+                video.mozHasAudio ||
+                video.webkitAudioDecodedByteCount > 0 ||
+                (video.audioTracks && video.audioTracks.length > 0)
+              );
+              resolve({ durationMs: video.duration * 1000, hasAudio: hasAudioTrack });
             };
+            video.onerror = () => reject(new Error('Failed to read video metadata'));
             video.src = URL.createObjectURL(file);
           });
 
@@ -1387,7 +1422,7 @@ const TimelineRow = observer(
             key: key,
             s3Url: url,
             title: file.name,
-            length: duration / 1000, // Convert back to seconds for saveVideoData
+            length: durationMs / 1000, // Convert back to seconds for saveVideoData
           };
 
           const saved = await saveVideoData(
@@ -1397,15 +1432,34 @@ const TimelineRow = observer(
           );
 
           // Update store with uploaded video
-          store.handleVideoUploadFromUrl({
+          await store.handleVideoUploadFromUrl({
             url: url,
             title: file.name,
             key: key,
-            duration: duration,
+            duration: durationMs,
             row: targetRow,
             startTime: startTime,
             isNeedLoader: false,
           });
+
+          // If the video has audio, also create an aligned audio clip on a separate track
+          if (hasAudio) {
+            const audioRow = targetRow + 1;
+            store.shiftRowsDown(audioRow);
+
+            await store.addExistingAudio({
+              id: getUid(),
+              base64Audio: url, // audio element can play audio track from the video container in most browsers
+              durationMs: durationMs,
+              row: audioRow,
+              startTime: startTime,
+              name: `${file.name} (audio)`,
+              audioType: 'video',
+              properties: {
+                audioType: 'video',
+              },
+            });
+          }
         } catch (error) {
           handleCatchError(error, 'Failed to upload video');
         }
