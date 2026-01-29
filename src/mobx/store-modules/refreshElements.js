@@ -15,6 +15,13 @@ export const refreshElementsUtil = async store =>
         // Cleanup existing event listeners to prevent memory leaks
         store.canvas.off('object:modified');
         store.canvas.off('object:added');
+        store.canvas.off('selection:created');
+        store.canvas.off('selection:updated');
+        store.canvas.off('selection:cleared');
+
+        // Ensure canvas is interactive
+        store.canvas.selection = true;
+        store.canvas.preserveObjectStacking = true;
     
         // Remove all objects at once instead of one by one
         store.canvas.clear();
@@ -45,14 +52,96 @@ export const refreshElementsUtil = async store =>
         const imagePromises = [];
         let batchUpdateTimeout;
     
-        // Add global object:modified handler
+        const clampObjectWithinCanvas = target => {
+          try {
+            if (!target || !store.canvas) return;
+
+            const canvasW = store.canvas.getWidth();
+            const canvasH = store.canvas.getHeight();
+            if (!canvasW || !canvasH) return;
+
+            target.setCoords();
+            const bounds = target.getBoundingRect(true, true);
+
+            // Clamp the object's *bounding box* so it always overlaps the canvas.
+            // For objects larger than the canvas, this allows "panning" while preventing
+            // the object from being dragged completely out of view.
+            // For small objects (bounds <= canvas): allow full movement within [0 .. canvas - bounds]
+            // For large objects (bounds > canvas): allow panning within [canvas - bounds .. 0]
+            const minLeft = Math.min(0, canvasW - bounds.width);
+            const maxLeft = Math.max(0, canvasW - bounds.width);
+            const minTop = Math.min(0, canvasH - bounds.height);
+            const maxTop = Math.max(0, canvasH - bounds.height);
+
+            const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+
+            const desiredLeft = clamp(bounds.left, minLeft, maxLeft);
+            const desiredTop = clamp(bounds.top, minTop, maxTop);
+
+            const dx = desiredLeft - bounds.left;
+            const dy = desiredTop - bounds.top;
+
+            if (dx || dy) {
+              target.set({
+                left: (target.left || 0) + dx,
+                top: (target.top || 0) + dy,
+              });
+              target.setCoords();
+              store.canvas.requestRenderAll();
+            }
+          } catch (err) {
+            // Never crash the editor due to clamp logic
+            console.warn('Clamp failed', err);
+          }
+        };
+
+        // Selection state -> keep MobX store in sync
+        const syncSelectionToStore = selectedFabricObjects => {
+          try {
+            const selected = Array.isArray(selectedFabricObjects)
+              ? selectedFabricObjects
+              : [];
+            const first = selected[0];
+            if (!first) {
+              store.setSelectedElement?.(null);
+              return;
+            }
+            const element = store.editorElements.find(el => el.fabricObject === first);
+            store.setSelectedElement?.(element || null);
+          } catch (err) {
+            console.warn('Selection sync failed', err);
+          }
+        };
+
+        store.canvas.on('selection:created', e => {
+          syncSelectionToStore(e.selected);
+        });
+        store.canvas.on('selection:updated', e => {
+          syncSelectionToStore(e.selected);
+        });
+        store.canvas.on('selection:cleared', () => {
+          try {
+            store.setSelectedElement?.(null);
+          } catch (err) {
+            console.warn('Selection clear failed', err);
+          }
+        });
+
+        // Add global object:modified handler (fires after drag/drop ends)
         store.canvas.on('object:modified', e => {
           if (!e.target) return;
+          // Clamp after drop to keep the object within canvas bounds
+          clampObjectWithinCanvas(e.target);
+
           const element = store.editorElements.find(
             el => el.fabricObject === e.target
           );
           if (element) {
-            store.handleObjectModified(e.target, element);
+            try {
+              store.handleObjectModified(e.target, element);
+            } catch (err) {
+              console.warn('handleObjectModified failed', err);
+            }
           }
         });
     
