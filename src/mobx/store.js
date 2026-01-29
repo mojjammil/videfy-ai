@@ -11,6 +11,7 @@ import {
   refreshAnimationsUtil,
   updateTimeToUtil,
   refreshElementsUtil,
+  buildSplitClips,
 } from './store-modules';
 import { handleCatchError } from '../utils/errorHandler';
 
@@ -2445,17 +2446,17 @@ export class Store {
             !lastFromState ||
             !lastToState ||
             Math.abs(currentFromState.opacity - lastFromState.opacity) >
-              opacityThreshold ||
+            opacityThreshold ||
             Math.abs(currentFromState.scaleX - lastFromState.scaleX) >
-              scaleThreshold ||
+            scaleThreshold ||
             Math.abs(currentFromState.scaleY - lastFromState.scaleY) >
-              scaleThreshold ||
+            scaleThreshold ||
             Math.abs(currentToState.opacity - lastToState.opacity) >
-              opacityThreshold ||
+            opacityThreshold ||
             Math.abs(currentToState.scaleX - lastToState.scaleX) >
-              scaleThreshold ||
+            scaleThreshold ||
             Math.abs(currentToState.scaleY - lastToState.scaleY) >
-              scaleThreshold;
+            scaleThreshold;
 
           if (shouldUpdateTextures) {
             // Only log significant state changes
@@ -2464,7 +2465,7 @@ export class Store {
                 currentFromState.opacity - (lastFromState?.opacity || 1)
               ) > 0.01 ||
               Math.abs(currentToState.opacity - (lastToState?.opacity || 1)) >
-                0.01;
+              0.01;
             if (hasOpacityChange) {
             }
 
@@ -2826,13 +2827,13 @@ export class Store {
         // For video elements, also preserve dimensions and position
         ...(isEditorVideoElement(fromElement)
           ? {
-              left: fromElement.fabricObject.left,
-              top: fromElement.fabricObject.top,
-              width: fromElement.fabricObject.width,
-              height: fromElement.fabricObject.height,
-              scaleX: fromElement.fabricObject.scaleX,
-              scaleY: fromElement.fabricObject.scaleY,
-            }
+            left: fromElement.fabricObject.left,
+            top: fromElement.fabricObject.top,
+            width: fromElement.fabricObject.width,
+            height: fromElement.fabricObject.height,
+            scaleX: fromElement.fabricObject.scaleX,
+            scaleY: fromElement.fabricObject.scaleY,
+          }
           : {}),
       };
     }
@@ -2847,13 +2848,13 @@ export class Store {
         // For video elements, also preserve dimensions and position
         ...(isEditorVideoElement(toElement)
           ? {
-              left: toElement.fabricObject.left,
-              top: toElement.fabricObject.top,
-              width: toElement.fabricObject.width,
-              height: toElement.fabricObject.height,
-              scaleX: toElement.fabricObject.scaleX,
-              scaleY: toElement.fabricObject.scaleY,
-            }
+            left: toElement.fabricObject.left,
+            top: toElement.fabricObject.top,
+            width: toElement.fabricObject.width,
+            height: toElement.fabricObject.height,
+            scaleX: toElement.fabricObject.scaleX,
+            scaleY: toElement.fabricObject.scaleY,
+          }
           : {}),
       };
     }
@@ -3591,8 +3592,8 @@ export class Store {
       Array.isArray(animation.targetIds) && animation.targetIds.length > 0
         ? animation.targetIds
         : animation.targetId
-        ? [animation.targetId]
-        : [];
+          ? [animation.targetId]
+          : [];
 
     const targetElements = this.editorElements.filter(
       el => targetIds.includes(el.id) && el.type !== 'animation'
@@ -6341,25 +6342,25 @@ export class Store {
           },
           words: words
             ? words.map((word, wordIndex) => {
-                const isLastWord =
-                  isLastSegment && wordIndex === words.length - 1;
-                // For the last word of the last segment, ensure it stays visible until the end
-                const wordEnd = isLastWord
-                  ? segmentEnd
-                  : end * 1000 + segmentDuration;
+              const isLastWord =
+                isLastSegment && wordIndex === words.length - 1;
+              // For the last word of the last segment, ensure it stays visible until the end
+              const wordEnd = isLastWord
+                ? segmentEnd
+                : end * 1000 + segmentDuration;
 
-                return {
-                  ...word,
-                  word: punctuation
-                    ? word.word
-                    : word.word.replaceAll('.', '').replaceAll(',', ''),
-                  originalWord: word.word,
-                  segmentStart: start,
-                  start: word.start * 1000 + segmentDuration,
-                  end: wordEnd,
-                  wordEnd: word.end * 1000,
-                };
-              })
+              return {
+                ...word,
+                word: punctuation
+                  ? word.word
+                  : word.word.replaceAll('.', '').replaceAll(',', ''),
+                originalWord: word.word,
+                segmentStart: start,
+                start: word.start * 1000 + segmentDuration,
+                end: wordEnd,
+                wordEnd: word.end * 1000,
+              };
+            })
             : [],
           wordObjects: [],
         },
@@ -6720,11 +6721,11 @@ export class Store {
       if (animation.type.endsWith('Effect')) {
         displayName = `${capitalizedType} ${
           effectDirection === 'in'
-            ? 'In'
-            : effectDirection === 'out'
+          ? 'In'
+          : effectDirection === 'out'
             ? 'Out'
             : 'Effect'
-        }`;
+          }`;
       } else if (animation.type.endsWith('In')) {
         displayName = `${capitalizedType} In`;
       } else if (animation.type.endsWith('Out')) {
@@ -7053,7 +7054,7 @@ export class Store {
         const newAnimation = {
           id: `${animationType}-${
             targetElement.id
-          }-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+            }-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
           type: sourceAnimation.type,
           duration: newDuration,
           effect: sourceAnimation.effect,
@@ -7862,16 +7863,16 @@ export class Store {
           // Deep copy properties if they exist
           properties: elementToCopy.properties
             ? {
-                ...elementToCopy.properties,
-                // Generate new elementId for video/audio elements to avoid conflicts
-                elementId: elementToCopy.properties.elementId
-                  ? `${elementToCopy.type}-${uuidv4()}`
-                  : elementToCopy.properties.elementId,
-                // Reset word objects for text elements - will be recreated
-                wordObjects: elementToCopy.properties.wordObjects
-                  ? []
-                  : undefined,
-              }
+              ...elementToCopy.properties,
+              // Generate new elementId for video/audio elements to avoid conflicts
+              elementId: elementToCopy.properties.elementId
+                ? `${elementToCopy.type}-${uuidv4()}`
+                : elementToCopy.properties.elementId,
+              // Reset word objects for text elements - will be recreated
+              wordObjects: elementToCopy.properties.wordObjects
+                ? []
+                : undefined,
+            }
             : undefined,
         };
 
@@ -11170,8 +11171,8 @@ export class Store {
 
       if (
         lineWidths[currentLine] +
-          wordWidth +
-          (lines[currentLine].length > 0 ? spaceWidth : 0) >
+        wordWidth +
+        (lines[currentLine].length > 0 ? spaceWidth : 0) >
         maxWidth
       ) {
         currentLine++;
@@ -11309,10 +11310,10 @@ export class Store {
     const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
     return result
       ? {
-          r: parseInt(result[1], 16),
-          g: parseInt(result[2], 16),
-          b: parseInt(result[3], 16),
-        }
+        r: parseInt(result[1], 16),
+        g: parseInt(result[2], 16),
+        b: parseInt(result[3], 16),
+      }
       : { r: 255, g: 215, b: 0 }; // Default to gold color
   }
 
@@ -11490,7 +11491,7 @@ export class Store {
       // Also set the font string explicitly
       const fontString = `${textObject.fontStyle || 'normal'} ${
         textObject.fontWeight || 'normal'
-      } ${textObject.fontSize || 12}px ${textObject.fontFamily || 'Arial'}`;
+        } ${textObject.fontSize || 12}px ${textObject.fontFamily || 'Arial'}`;
       wordObj.set('font', fontString);
 
       // Update parent properties for background
@@ -11621,7 +11622,7 @@ export class Store {
     // Also set the font string explicitly
     const fontString = `${parentObject.fontStyle || 'normal'} ${
       parentObject.fontWeight || 'normal'
-    } ${parentObject.fontSize || 12}px ${parentObject.fontFamily || 'Arial'}`;
+      } ${parentObject.fontSize || 12}px ${parentObject.fontFamily || 'Arial'}`;
     textObject.set('font', fontString);
 
     return textObject;
@@ -13802,6 +13803,43 @@ export class Store {
     this.ghostState.draggedRowIndex = null;
     this.ghostState.dragOverRowIndex = null;
 
+    this.refreshElements?.();
+  });
+
+  splitImageElement = action((element, position) => {
+    this.editorElements = this.editorElements.filter(el => el.id !== element.id);
+    const [first, second] = buildSplitClips({
+      element,
+      position,
+      getId: getUid,
+    });
+    this.editorElements.push(first, second);
+    this.refreshElements?.();
+  });
+
+  splitVideoElement = action((element, position) => {
+    this.editorElements = this.editorElements.filter(el => el.id !== element.id);
+    const [first, second] = buildSplitClips({
+      element,
+      position,
+      getId: getUid,
+      offsetKey: 'videoOffset',
+      elementIdPrefix: 'video',
+    });
+    this.editorElements.push(first, second);
+    this.refreshElements?.();
+  });
+
+  splitAudioElement = action((element, position) => {
+    this.editorElements = this.editorElements.filter(el => el.id !== element.id);
+    const [first, second] = buildSplitClips({
+      element,
+      position,
+      getId: getUid,
+      offsetKey: 'audioOffset',
+      elementIdPrefix: 'audio',
+    });
+    this.editorElements.push(first, second);
     this.refreshElements?.();
   });
 }
